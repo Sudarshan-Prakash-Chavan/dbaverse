@@ -1,7 +1,12 @@
--- DBAverse starter catalog.
--- Safe to run again for the provider/service/blog/incident keys.
 
--- DATABASE TECHNOLOGIES
+-- DBAverse starter catalog.
+-- Safe to run again for existing provider/service/blog/incident keys.
+-- Uses source_references from the corrected core schema.
+
+-- =====================================================
+-- 1. DATABASE TECHNOLOGIES
+-- =====================================================
+
 insert into public.database_systems (
   code, name, category, description, sort_order, is_published
 )
@@ -41,7 +46,10 @@ values
 on conflict (code) do nothing;
 
 
--- CLOUD PROVIDERS
+-- =====================================================
+-- 2. CLOUD PROVIDERS
+-- =====================================================
+
 insert into public.cloud_providers (
   code, name, tagline, description,
   website_url, documentation_url,
@@ -91,7 +99,10 @@ values
 on conflict (code) do nothing;
 
 
--- CLOUD DATABASE SERVICES
+-- =====================================================
+-- 3. CLOUD DATABASE SERVICES
+-- =====================================================
+
 insert into public.cloud_services (
   provider_code,
   code,
@@ -347,7 +358,10 @@ values
 on conflict (provider_code, code) do nothing;
 
 
--- STARTER TECHNICAL BLOG
+-- =====================================================
+-- 4. STARTER TECHNICAL BLOG
+-- =====================================================
+
 insert into public.blog_posts (
   title,
   slug,
@@ -406,7 +420,10 @@ values (
 on conflict (slug) do nothing;
 
 
--- STARTER TROUBLESHOOTING INCIDENT
+-- =====================================================
+-- 5. STARTER TROUBLESHOOTING INCIDENT
+-- =====================================================
+
 insert into public.incident_articles (
   code,
   title,
@@ -423,6 +440,7 @@ insert into public.incident_articles (
   verification_steps,
   prevention,
   source_type,
+  source_references,
   status,
   published_at
 )
@@ -481,7 +499,31 @@ values (
   ]'::jsonb,
 
   'dba_simulation',
+
+  '[]'::jsonb,
+
   'published',
   now()
 )
 on conflict (code) do nothing;
+
+
+-- =====================================================
+-- 6. STARTER CONTENT COMPLETE
+-- =====================================================
+
+-- Seeded database systems:
+-- PostgreSQL, MySQL, Microsoft SQL Server, Oracle.
+
+-- Seeded cloud providers:
+-- AWS, Azure, OCI, Google Cloud.
+
+-- Seeded cloud services:
+-- RDS, Aurora, DMS, SQL Managed Instance,
+-- PostgreSQL Flexible Server, Azure Monitor,
+-- OCI Base Database, Autonomous Database,
+-- OCI Database Migration, Cloud SQL,
+-- AlloyDB, Google Database Migration Service,
+-- Datastream.
+
+-- Seeded starter blog and troubleshooting incident.
