@@ -1,5 +1,8 @@
--- DBAverse security and public read-only content views.
 
+-- DBAverse security and public read-only content views.
+-- Safe public access through RLS-protected, security-invoker views.
+
+-- STAFF CHECK FUNCTION
 create or replace function public.is_content_staff()
 returns boolean
 language sql
@@ -70,6 +73,7 @@ using (
 
 -- DATABASE SYSTEMS
 drop policy if exists systems_staff_all on public.database_systems;
+drop policy if exists systems_public_published on public.database_systems;
 
 create policy systems_staff_all
 on public.database_systems
@@ -78,8 +82,15 @@ to authenticated
 using (public.is_content_staff())
 with check (public.is_content_staff());
 
+create policy systems_public_published
+on public.database_systems
+for select
+to anon, authenticated
+using (is_published = true);
+
 -- CLOUD PROVIDERS
 drop policy if exists providers_staff_all on public.cloud_providers;
+drop policy if exists providers_public_published on public.cloud_providers;
 
 create policy providers_staff_all
 on public.cloud_providers
@@ -88,8 +99,15 @@ to authenticated
 using (public.is_content_staff())
 with check (public.is_content_staff());
 
+create policy providers_public_published
+on public.cloud_providers
+for select
+to anon, authenticated
+using (is_published = true);
+
 -- CLOUD SERVICES
 drop policy if exists services_staff_all on public.cloud_services;
+drop policy if exists services_public_published on public.cloud_services;
 
 create policy services_staff_all
 on public.cloud_services
@@ -98,8 +116,23 @@ to authenticated
 using (public.is_content_staff())
 with check (public.is_content_staff());
 
+create policy services_public_published
+on public.cloud_services
+for select
+to anon, authenticated
+using (
+  is_published = true
+  and exists (
+    select 1
+    from public.cloud_providers p
+    where p.code = provider_code
+      and p.is_published = true
+  )
+);
+
 -- SERVICE COMPONENTS
 drop policy if exists components_staff_all on public.cloud_service_components;
+drop policy if exists components_public_published on public.cloud_service_components;
 
 create policy components_staff_all
 on public.cloud_service_components
@@ -108,8 +141,25 @@ to authenticated
 using (public.is_content_staff())
 with check (public.is_content_staff());
 
+create policy components_public_published
+on public.cloud_service_components
+for select
+to anon, authenticated
+using (
+  exists (
+    select 1
+    from public.cloud_services s
+    join public.cloud_providers p
+      on p.code = s.provider_code
+    where s.id = service_id
+      and s.is_published = true
+      and p.is_published = true
+  )
+);
+
 -- LEARNING PATHS
 drop policy if exists paths_staff_all on public.learning_paths;
+drop policy if exists paths_public_published on public.learning_paths;
 
 create policy paths_staff_all
 on public.learning_paths
@@ -118,8 +168,15 @@ to authenticated
 using (public.is_content_staff())
 with check (public.is_content_staff());
 
+create policy paths_public_published
+on public.learning_paths
+for select
+to anon, authenticated
+using (is_published = true);
+
 -- LEARNING MODULES
 drop policy if exists modules_staff_all on public.learning_modules;
+drop policy if exists modules_public_published on public.learning_modules;
 
 create policy modules_staff_all
 on public.learning_modules
@@ -128,8 +185,22 @@ to authenticated
 using (public.is_content_staff())
 with check (public.is_content_staff());
 
+create policy modules_public_published
+on public.learning_modules
+for select
+to anon, authenticated
+using (
+  exists (
+    select 1
+    from public.learning_paths p
+    where p.id = path_id
+      and p.is_published = true
+  )
+);
+
 -- LESSONS
 drop policy if exists lessons_staff_all on public.lessons;
+drop policy if exists lessons_public_published on public.lessons;
 
 create policy lessons_staff_all
 on public.lessons
@@ -138,8 +209,25 @@ to authenticated
 using (public.is_content_staff())
 with check (public.is_content_staff());
 
+create policy lessons_public_published
+on public.lessons
+for select
+to anon, authenticated
+using (
+  is_published = true
+  and exists (
+    select 1
+    from public.learning_modules m
+    join public.learning_paths p
+      on p.id = m.path_id
+    where m.id = module_id
+      and p.is_published = true
+  )
+);
+
 -- MIGRATION SCENARIOS
 drop policy if exists migrations_staff_all on public.migration_scenarios;
+drop policy if exists migrations_public_published on public.migration_scenarios;
 
 create policy migrations_staff_all
 on public.migration_scenarios
@@ -148,8 +236,15 @@ to authenticated
 using (public.is_content_staff())
 with check (public.is_content_staff());
 
+create policy migrations_public_published
+on public.migration_scenarios
+for select
+to anon, authenticated
+using (is_published = true);
+
 -- MIGRATION STEPS
 drop policy if exists migration_steps_staff_all on public.migration_steps;
+drop policy if exists migration_steps_public_published on public.migration_steps;
 
 create policy migration_steps_staff_all
 on public.migration_steps
@@ -158,8 +253,22 @@ to authenticated
 using (public.is_content_staff())
 with check (public.is_content_staff());
 
+create policy migration_steps_public_published
+on public.migration_steps
+for select
+to anon, authenticated
+using (
+  exists (
+    select 1
+    from public.migration_scenarios sc
+    where sc.id = scenario_id
+      and sc.is_published = true
+  )
+);
+
 -- BLOG POSTS
 drop policy if exists blogs_staff_all on public.blog_posts;
+drop policy if exists blogs_public_published on public.blog_posts;
 
 create policy blogs_staff_all
 on public.blog_posts
@@ -167,6 +276,12 @@ for all
 to authenticated
 using (public.is_content_staff())
 with check (public.is_content_staff());
+
+create policy blogs_public_published
+on public.blog_posts
+for select
+to anon, authenticated
+using (status = 'published');
 
 -- BLOG BOOKMARKS
 drop policy if exists bookmarks_own_all on public.blog_bookmarks;
@@ -180,6 +295,7 @@ with check (user_id = auth.uid());
 
 -- INCIDENT ARTICLES
 drop policy if exists incidents_staff_all on public.incident_articles;
+drop policy if exists incidents_public_published on public.incident_articles;
 
 create policy incidents_staff_all
 on public.incident_articles
@@ -187,6 +303,12 @@ for all
 to authenticated
 using (public.is_content_staff())
 with check (public.is_content_staff());
+
+create policy incidents_public_published
+on public.incident_articles
+for select
+to anon, authenticated
+using (status = 'published');
 
 -- USER LEARNING PROGRESS
 drop policy if exists progress_own_all on public.user_learning_progress;
@@ -229,8 +351,11 @@ to authenticated
 using (public.is_content_staff())
 with check (public.is_content_staff());
 
--- REMOVE DIRECT ACCESS TO CONTENT TABLES
-revoke all on public.database_systems,
+-- TABLE PERMISSIONS
+-- Public users receive SELECT only.
+-- RLS policies above restrict visible rows.
+grant select on
+  public.database_systems,
   public.cloud_providers,
   public.cloud_services,
   public.cloud_service_components,
@@ -241,7 +366,7 @@ revoke all on public.database_systems,
   public.migration_steps,
   public.blog_posts,
   public.incident_articles
-from anon, authenticated;
+to anon, authenticated;
 
 -- REQUIRED USER TABLE PERMISSIONS
 grant select, insert, update
@@ -465,7 +590,7 @@ select
   diagnostic_commands,
   expected_observations,
   source_type,
-  references
+  source_references
 from public.incident_articles
 where status = 'published';
 
