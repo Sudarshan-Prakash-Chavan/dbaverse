@@ -1,3 +1,4 @@
+
 -- DBAverse core schema. Run only once in a NEW Supabase project.
 create extension if not exists pgcrypto;
 
@@ -236,7 +237,7 @@ create table if not exists public.incident_articles (
       'verified_case_study',
       'technical_article'
     )),
-  references jsonb not null default '[]'::jsonb,
+  source_references jsonb not null default '[]'::jsonb,
   status text not null default 'draft'
     check (status in ('draft','review','published','archived')),
   published_at timestamptz,
