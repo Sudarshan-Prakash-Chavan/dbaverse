@@ -1,0 +1,28 @@
+-- 1. Check cloud providers
+select code, name
+from public.cloud_providers
+order by sort_order;
+
+-- 2. Check cloud services
+select provider_code, name, category
+from public.cloud_services
+order by provider_code, sort_order;
+
+-- 3. Check published services visible through the public view
+select provider_code, name
+from public.published_cloud_services
+order by provider_code, sort_order;
+
+-- 4. Check starter blog
+select title, slug, status
+from public.blog_posts;
+
+-- 5. Check troubleshooting incident
+select code, title, severity, status
+from public.incident_articles;
+
+-- 6. Check created tables
+select table_name
+from information_schema.tables
+where table_schema = 'public'
+order by table_name;
