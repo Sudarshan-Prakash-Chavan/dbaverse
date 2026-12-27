@@ -3,14 +3,14 @@ import { useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import {
   Activity, ArrowRight, ArrowUpRight, Award, BookOpen, Boxes,
-  BriefcaseBusiness, CheckCircle2, ChevronDown, Cloud, Code2,
-  Database, FileText, GraduationCap, LayoutDashboard, LifeBuoy,
-  LogIn, Menu, MessageSquare, Network, Search, Settings,
-  ShieldCheck, Sparkles, Target, Terminal, Trophy, UserCircle,
-  X, Zap
+  CheckCircle2, ChevronDown, Cloud, Code2, Database, FileText,
+  GraduationCap, LayoutDashboard, LifeBuoy, LogIn, Menu,
+  MessageSquare, Network, Search, Settings, ShieldCheck,
+  Sparkles, Target, Terminal, Trophy, UserCircle, X, Zap
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { isSupabaseConfigured, supabase } from "./lib/supabase";
+import TechnologyExplorer from "./components/TechnologyExplorer";
 
 type Page =
   | "dashboard" | "learning" | "databases" | "cloud"
@@ -56,60 +56,6 @@ const navigation: { heading: string; items: NavItem[] }[] = [
       { id: "profile", label: "My profile", icon: UserCircle },
       { id: "feedback", label: "Feedback", icon: MessageSquare }
     ]
-  }
-];
-
-const databaseItems = [
-  {
-    name: "PostgreSQL",
-    category: "Open source",
-    description: "Relational database internals, administration, tuning, replication and high availability.",
-    color: "blue"
-  },
-  {
-    name: "MySQL",
-    category: "Open source",
-    description: "MySQL architecture, InnoDB, replication, backup, recovery and performance.",
-    color: "orange"
-  },
-  {
-    name: "Microsoft SQL Server",
-    category: "Enterprise",
-    description: "SQL Server engine, Always On, indexing, backup, recovery and administration.",
-    color: "purple"
-  },
-  {
-    name: "Oracle Database",
-    category: "Enterprise",
-    description: "Oracle architecture, RMAN, RAC, Data Guard, ASM and performance tuning.",
-    color: "red"
-  }
-];
-
-const cloudItems = [
-  {
-    name: "Amazon Web Services",
-    short: "AWS",
-    description: "RDS, Aurora, DMS, EC2 and database infrastructure.",
-    color: "orange"
-  },
-  {
-    name: "Microsoft Azure",
-    short: "AZ",
-    description: "Azure SQL, PostgreSQL Flexible Server, monitoring and migration.",
-    color: "blue"
-  },
-  {
-    name: "Oracle Cloud Infrastructure",
-    short: "OCI",
-    description: "Autonomous Database, Base Database Service and OCI migration.",
-    color: "red"
-  },
-  {
-    name: "Google Cloud Platform",
-    short: "GCP",
-    description: "Cloud SQL, AlloyDB, Database Migration Service and Datastream.",
-    color: "green"
   }
 ];
 
@@ -394,9 +340,7 @@ function App() {
           <button
             className="icon-button"
             title="Search learning topics"
-            onClick={() =>
-              navigate("learning")
-            }
+            onClick={() => navigate("learning")}
           >
             <Search size={18} />
           </button>
@@ -538,135 +482,33 @@ function App() {
     );
   }
 
+  // The complete interactive database explorer is in its own component.
   function renderDatabases() {
     return (
-      <>
-        <PageIntro
-          kicker="DATABASE TECHNOLOGY"
-          title="Database systems"
-          description="Explore the four major database platforms and build the skills required to administer them in production."
-        />
-
-        <div className="content-grid">
-          {databaseItems.map(item => (
-            <ContentCard
-              key={item.name}
-              icon={Database}
-              title={item.name}
-              detail={item.description}
-              tag={item.category}
-              tone={item.color}
-              onClick={() => setExpanded(expanded === item.name ? null : item.name)}
-              expanded={expanded === item.name}
-            >
-              <div className="detail-list">
-                <span>Architecture and internals</span>
-                <span>Installation and configuration</span>
-                <span>Backup and recovery</span>
-                <span>Performance and high availability</span>
-              </div>
-            </ContentCard>
-          ))}
-        </div>
-      </>
+      <TechnologyExplorer
+        initialTab="databases"
+        onBack={() => navigate("dashboard")}
+      />
     );
   }
 
+  // Cloud provider and managed database service explorer.
   function renderCloud() {
     return (
-      <>
-        <PageIntro
-          kicker="CLOUD DATABASE ENGINEERING"
-          title="Cloud platforms"
-          description="Understand managed database services, cloud architecture, monitoring, security and operational responsibilities."
-        />
-
-        <div className="content-grid">
-          {cloudItems.map(item => (
-            <ContentCard
-              key={item.short}
-              icon={Cloud}
-              title={item.name}
-              detail={item.description}
-              tag={item.short}
-              tone={item.color}
-              onClick={() => setExpanded(expanded === item.short ? null : item.short)}
-              expanded={expanded === item.short}
-            >
-              <div className="detail-list">
-                <span>Managed database services</span>
-                <span>Networking and security</span>
-                <span>Monitoring and maintenance</span>
-                <span>Cost and reliability</span>
-              </div>
-            </ContentCard>
-          ))}
-        </div>
-      </>
+      <TechnologyExplorer
+        initialTab="cloud"
+        onBack={() => navigate("dashboard")}
+      />
     );
   }
 
+  // Interactive architecture explorer.
   function renderArchitecture() {
     return (
-      <>
-        <PageIntro
-          kicker="UNDERSTAND THE ENGINE"
-          title="Architecture explorer"
-          description="Explore how database and cloud services fit together. Detailed interactive architecture walkthroughs will be added in the architecture module."
-        />
-
-        <div className="architecture-panel">
-          <div className="architecture-node">
-            <Cloud size={24} />
-            <strong>Cloud platform</strong>
-            <small>Infrastructure and network</small>
-          </div>
-
-          <div className="architecture-arrow">↓</div>
-
-          <div className="architecture-row">
-            <div className="architecture-node">
-              <ShieldCheck size={23} />
-              <strong>Security layer</strong>
-              <small>Identity and access</small>
-            </div>
-            <div className="architecture-node">
-              <Activity size={23} />
-              <strong>Observability</strong>
-              <small>Logs and metrics</small>
-            </div>
-          </div>
-
-          <div className="architecture-arrow">↓</div>
-
-          <div className="architecture-node main-node">
-            <Database size={28} />
-            <strong>Database service</strong>
-            <small>Compute · Storage · Engine</small>
-          </div>
-
-          <div className="architecture-arrow">↓</div>
-
-          <div className="architecture-row">
-            <div className="architecture-node">
-              <Code2 size={23} />
-              <strong>Applications</strong>
-              <small>Connections and queries</small>
-            </div>
-            <div className="architecture-node">
-              <BriefcaseBusiness size={23} />
-              <strong>DBA operations</strong>
-              <small>Backup and performance</small>
-            </div>
-          </div>
-        </div>
-
-        <p className="notice">
-          <Sparkles size={16} />
-          This is the starter architecture map. Detailed provider-specific
-          clickable components will be built in the architecture module.
-        </p>
-      </>
+      <TechnologyExplorer
+        initialTab="architecture"
+        onBack={() => navigate("dashboard")}
+      />
     );
   }
 
@@ -781,7 +623,7 @@ function App() {
                   <strong>Investigation workflow</strong>
                   <ol>
                     <li>Confirm the impact and scope.</li>
-                    <li>Collect diagnostic evidence before making changes.</li>
+              <li>Collect diagnostic evidence before making changes.</li>
                     <li>Identify the root cause and evaluate remediation risk.</li>
                     <li>Apply the approved fix and verify service recovery.</li>
                     <li>Document prevention and follow-up actions.</li>
