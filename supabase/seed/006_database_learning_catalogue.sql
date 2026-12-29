@@ -1311,3 +1311,1076 @@ JOIN public.learning_modules lm ON lm.id = l.module_id
 JOIN public.learning_paths lp ON lp.id = lm.path_id
 WHERE l.slug = 'postgresql-storage-pages-heap-toast-tablespaces';
 
+-- ============================================================
+-- DBAverse Part 3D - Chunk 1
+-- PostgreSQL Roles, Users and Privilege Management
+-- ============================================================
+
+WITH target_module AS (
+    SELECT lm.id AS module_id
+    FROM public.learning_modules lm
+    JOIN public.learning_paths lp ON lp.id = lm.path_id
+    WHERE lp.code = 'postgresql-dba'
+      AND lm.title = 'Users, Roles and Security'
+    LIMIT 1
+),
+lesson_data AS (
+    SELECT
+        'PostgreSQL Roles, Users and Privilege Management'::text AS title,
+        'postgresql-roles-users-privilege-management'::text AS slug,
+        'Learn PostgreSQL role architecture, login roles, group roles, ownership, memberships, GRANT, REVOKE and privilege auditing.'::text AS summary,
+        45 AS estimated_minutes,
+        'beginner'::text AS difficulty,
+        10 AS sort_order,
+        $json$
+[
+  {
+    "type": "concept",
+    "title": "1. PostgreSQL Users and Roles",
+    "body": "PostgreSQL uses a unified role system. A role can represent a login identity, a group of privileges, or an object owner. The LOGIN attribute allows a role to authenticate and establish a session. A role without LOGIN can be used as a group role.",
+    "key_points": [
+      "A user is effectively a role with LOGIN.",
+      "A role can own database objects.",
+      "Roles can receive privileges directly.",
+      "Roles can inherit privileges from other roles.",
+      "Role definitions are cluster-wide, not limited to one database."
+    ]
+  },
+  {
+    "type": "concept",
+    "title": "2. LOGIN and NOLOGIN Roles",
+    "body": "LOGIN determines whether a role can authenticate. NOLOGIN roles are commonly used to organize privileges and provide reusable permission groups.",
+    "example": "A reporting_group role can have NOLOGIN. A reporting_user role can receive membership in reporting_group.",
+    "key_points": [
+      "LOGIN roles are used for connections.",
+      "NOLOGIN roles can represent application permission groups.",
+      "Separate identity from permission management.",
+      "Avoid giving every application user independent direct grants."
+    ]
+  },
+  {
+    "type": "command",
+    "title": "3. List PostgreSQL Roles",
+    "body": "Use pg_roles to inspect role attributes.",
+    "command": "SELECT rolname, rolsuper, rolinherit, rolcreaterole, rolcreatedb, rolcanlogin, rolreplication, rolconnlimit, rolvaliduntil FROM pg_roles ORDER BY rolname;",
+    "expected_output": "Role names and attributes showing administrative capabilities, login permission, replication permission, connection limits and password validity.",
+    "dba_notes": [
+      "Identify roles with SUPERUSER privileges.",
+      "Review unexpected CREATEROLE and CREATEDB permissions.",
+      "Check login-enabled roles.",
+      "Review connection limits and expiration settings."
+    ]
+  },
+  {
+    "type": "concept",
+    "title": "4. Create a Role Hierarchy",
+    "body": "A role hierarchy separates application identities from the privileges they need. A DBA can create group roles and assign application login roles as members.",
+    "example": "Create a NOLOGIN role named application_reader and grant it SELECT privileges. Assign application_user as a member of application_reader.",
+    "warning": "The following commands are examples for a controlled test environment. Do not create production roles without an approved access design."
+  },
+  {
+    "type": "command",
+    "title": "5. Create Roles Safely",
+    "body": "These examples demonstrate how to create group and login roles. Run only in a test database with an authorized administrator account.",
+    "commands": [
+      "CREATE ROLE application_reader NOLOGIN;",
+      "CREATE ROLE application_user LOGIN;",
+      "GRANT application_reader TO application_user;"
+    ],
+    "expected_output": "The group role and login role are created, and application_user becomes a member of application_reader.",
+    "dba_notes": [
+      "Use a secure password provisioning process for login roles.",
+      "Avoid putting passwords in scripts committed to GitHub.",
+      "Use managed secrets or an approved credential management process."
+    ]
+  },
+  {
+    "type": "concept",
+    "title": "6. Understand GRANT and REVOKE",
+    "body": "GRANT assigns privileges to roles. REVOKE removes privileges. Privileges can apply to databases, schemas, tables, sequences, functions and other objects.",
+    "key_points": [
+      "CONNECT permits a role to connect to a database, subject to other connection controls.",
+      "USAGE on a schema permits object-name access within that schema.",
+      "SELECT permits reading table data.",
+      "INSERT, UPDATE and DELETE control common data modification operations.",
+      "EXECUTE controls function execution.",
+      "Ownership is different from an ordinary granted privilege."
+    ]
+  },
+  {
+    "type": "command",
+    "title": "7. Grant Read-Only Access",
+    "body": "The following example grants a role read-only access to existing tables in an application schema.",
+    "commands": [
+      "GRANT CONNECT ON DATABASE appdb TO application_reader;",
+      "GRANT USAGE ON SCHEMA application TO application_reader;",
+      "GRANT SELECT ON ALL TABLES IN SCHEMA application TO application_reader;"
+    ],
+    "expected_output": "The role receives connection, schema usage and SELECT privileges, assuming the database, schema and role exist.",
+    "dba_notes": [
+      "Replace appdb and application with real object names in a controlled environment.",
+      "The ALL TABLES grant applies to existing objects.",
+      "Default privileges are required to cover future objects created by a particular owner."
+    ]
+  },
+  {
+    "type": "command",
+    "title": "8. Configure Default Privileges",
+    "body": "ALTER DEFAULT PRIVILEGES controls privileges on future objects created by a specified role. It does not retroactively change existing objects.",
+    "command": "ALTER DEFAULT PRIVILEGES FOR ROLE application_owner IN SCHEMA application GRANT SELECT ON TABLES TO application_reader;",
+    "expected_output": "Future tables created by application_owner in the application schema receive SELECT privileges for application_reader.",
+    "warning": "Default privileges are creator-specific. Repeat the configuration for each object-creating role that needs the same policy."
+  },
+  {
+    "type": "command",
+    "title": "9. Inspect Effective Table Privileges",
+    "body": "Use information_schema.table_privileges to review table-level grants visible to the current session.",
+    "command": "SELECT grantee, table_schema, table_name, privilege_type, is_grantable FROM information_schema.table_privileges WHERE table_schema NOT IN ('pg_catalog', 'information_schema') ORDER BY table_schema, table_name, grantee, privilege_type LIMIT 200;",
+    "expected_output": "Visible table privileges, grantees and whether each privilege can be granted to other roles.",
+    "dba_notes": [
+      "Review unexpected PUBLIC grants.",
+      "Consider inherited membership privileges.",
+      "Object ownership and superuser capabilities are not fully represented by this view."
+    ]
+  },
+  {
+    "type": "troubleshooting",
+    "title": "10. Production Scenario: Application Permission Denied",
+    "body": "An application connects successfully but receives permission denied when reading a table.",
+    "diagnostic_steps": [
+      "Confirm the database and login role.",
+      "Check whether the role can connect to the database.",
+      "Check USAGE on the required schema.",
+      "Check SELECT on the target table.",
+      "Inspect role memberships and inherited privileges.",
+      "Check whether the application is connecting with the expected role."
+    ],
+    "diagnostic_command": "SELECT current_database(), current_user, session_user, has_database_privilege(current_user, current_database(), 'CONNECT') AS can_connect;",
+    "possible_root_causes": [
+      "Missing database CONNECT privilege.",
+      "Missing schema USAGE privilege.",
+      "Missing table privilege.",
+      "Incorrect role membership.",
+      "Unexpected application connection identity."
+    ]
+  },
+  {
+    "type": "interview",
+    "title": "11. DBA Interview Questions",
+    "questions": [
+      {
+        "question": "What is the difference between a PostgreSQL user and a role?",
+        "answer": "A user is a role with LOGIN. PostgreSQL uses roles for both login identities and permission grouping."
+      },
+      {
+        "question": "Why use NOLOGIN roles?",
+        "answer": "They allow DBAs to centralize permissions in reusable group roles and assign memberships to login roles."
+      },
+      {
+        "question": "What is the difference between GRANT and ownership?",
+        "answer": "GRANT assigns specific privileges. Ownership provides broader control over an object, including the ability to alter or drop it."
+      },
+      {
+        "question": "Do ALTER DEFAULT PRIVILEGES affect existing tables?",
+        "answer": "No. They affect future objects created by the specified role."
+      },
+      {
+        "question": "What is the difference between CONNECT and USAGE?",
+        "answer": "CONNECT permits a database connection. USAGE on a schema permits access to objects through that schema, subject to object privileges."
+      }
+    ]
+  }
+]
+$json$::jsonb AS content
+)
+INSERT INTO public.lessons (
+    module_id,
+    title,
+    slug,
+    summary,
+    content,
+    estimated_minutes,
+    difficulty,
+    sort_order,
+    is_published
+)
+SELECT
+    tm.module_id,
+    ld.title,
+    ld.slug,
+    ld.summary,
+    ld.content,
+    ld.estimated_minutes,
+    ld.difficulty,
+    ld.sort_order,
+    true
+FROM lesson_data ld
+CROSS JOIN target_module tm
+WHERE NOT EXISTS (
+    SELECT 1
+    FROM public.lessons existing
+    WHERE existing.slug = ld.slug
+);
+
+-- Verification
+SELECT
+    lp.code AS learning_path,
+    lm.title AS module,
+    l.title AS lesson,
+    l.slug,
+    l.difficulty,
+    l.estimated_minutes,
+    l.is_published,
+    jsonb_array_length(l.content) AS content_sections
+FROM public.lessons l
+JOIN public.learning_modules lm ON lm.id = l.module_id
+JOIN public.learning_paths lp ON lp.id = lm.path_id
+WHERE l.slug = 'postgresql-roles-users-privilege-management';
+
+-- DBAverse
+-- Part 3D - Chunk 2 (Corrected)
+-- PostgreSQL Authentication, pg_hba.conf and Connection Security
+
+WITH target_module AS (
+    SELECT lm.id AS module_id
+    FROM public.learning_modules lm
+    JOIN public.learning_paths lp
+      ON lp.id = lm.path_id
+    WHERE lp.code = 'postgresql-dba'
+      AND lm.title = 'Users, Roles and Security'
+    LIMIT 1
+),
+lesson_data AS (
+    SELECT
+        tm.module_id,
+        'PostgreSQL Authentication, pg_hba.conf and Connection Security' AS title,
+        'postgresql-authentication-pg-hba-connection-security' AS slug,
+        'Understand PostgreSQL client authentication, pg_hba.conf rules, password methods, SSL connections and production connection-security troubleshooting.' AS summary,
+        50 AS estimated_minutes,
+        'intermediate' AS difficulty,
+        20 AS sort_order,
+        $json$
+[
+  {
+    "type": "concept",
+    "title": "1. Authentication vs Authorization",
+    "body": "Authentication answers who are you? Authorization answers what are you allowed to do? PostgreSQL authenticates a connecting client and then evaluates database, schema, table, sequence and other privileges. A successful password check does not automatically grant permission to read application tables. A role may authenticate successfully but still receive permission denied errors."
+  },
+  {
+    "type": "concept",
+    "title": "2. Understand the Connection Lifecycle",
+    "body": "A client supplies a server address, port, database name, role name and authentication credentials or another supported identity mechanism. PostgreSQL accepts or rejects the network connection, evaluates host-based authentication rules where applicable, authenticates the role, and then checks database CONNECT and object privileges. The default PostgreSQL port is commonly 5432, but deployments can change it. Firewalls, DNS, routing and TLS negotiation can fail before SQL authentication is reached."
+  },
+  {
+    "type": "concept",
+    "title": "3. What is pg_hba.conf?",
+    "body": "pg_hba.conf is PostgreSQL's host-based authentication configuration file. It defines which connection types, databases, roles and client addresses may connect, and which authentication method is required. Rules are evaluated in order. PostgreSQL uses the first matching record; it does not continue searching for a later rule if authentication under the first matching rule fails. A broad earlier rule can therefore shadow a more restrictive later rule."
+  },
+  {
+    "type": "concept",
+    "title": "4. Understand pg_hba.conf Record Types",
+    "body": "Common record types include local for Unix-domain socket connections, host for TCP connections with or without SSL, hostssl for TCP connections requiring SSL, and hostnossl for TCP connections without SSL. Records can specify database names, role names, client address ranges and authentication methods. CIDR notation such as 192.0.2.0/24 represents an IPv4 network. IPv6 networks can also be specified. The correct configuration depends on the actual client network and deployment."
+  },
+  {
+    "type": "concept",
+    "title": "5. PostgreSQL Authentication Methods",
+    "body": "scram-sha-256 is the recommended password authentication method for modern PostgreSQL deployments when clients support it. md5 is a legacy method and is deprecated in current PostgreSQL releases. trust permits matching clients without password authentication and is dangerous outside tightly controlled environments. peer checks the operating-system identity for local connections on supported systems. Other methods include certificate, LDAP, PAM and GSSAPI, subject to platform, build and deployment support. Choose methods based on security requirements and client compatibility."
+  },
+  {
+    "type": "command",
+    "title": "6. Find the Active Authentication Configuration",
+    "body": "Use these read-only SQL commands to identify the configured host-based authentication file and related server settings. Access to the file itself depends on operating-system permissions and the database hosting provider.",
+    "code": "SHOW hba_file;\nSHOW config_file;\nSHOW port;\nSHOW ssl;"
+  },
+  {
+    "type": "command",
+    "title": "7. Inspect Authentication Rule Parsing",
+    "body": "The pg_hba_file_rules system view helps DBAs inspect parsed authentication records, their order and parsing errors. Review the error column after a configuration change. Column availability and details can vary by PostgreSQL version. The view does not mean a managed database customer can edit the underlying file.",
+    "code": "SELECT line_number, type, database, user_name, address, auth_method, error\nFROM pg_hba_file_rules\nORDER BY line_number;"
+  },
+  {
+    "type": "command",
+    "title": "8. Verify SSL Connections",
+    "body": "SHOW ssl reports whether server-side SSL is enabled in the PostgreSQL configuration. pg_stat_ssl provides SSL information for active sessions. Join it with pg_stat_activity to inspect connection identities and database names. Client-side certificate and hostname verification must also be configured correctly; an encrypted connection alone does not guarantee that the client verified the intended server.",
+    "code": "SHOW ssl;\n\nSELECT a.pid, a.usename, a.datname, a.client_addr,\n       s.ssl, s.version, s.cipher\nFROM pg_stat_activity a\nLEFT JOIN pg_stat_ssl s ON s.pid = a.pid\nWHERE a.pid = pg_backend_pid();"
+  },
+  {
+    "type": "command",
+    "title": "9. Reload Authentication Configuration",
+    "body": "On self-managed PostgreSQL, a configuration reload can apply supported pg_hba.conf changes without restarting the server. First validate the file and review PostgreSQL logs. After reloading, verify that the intended client can connect. A successful reload call does not prove every authentication rule is correct. Some configuration changes require a restart rather than a reload.",
+    "code": "SELECT pg_reload_conf();\n\nSELECT line_number, type, database, user_name, address, auth_method, error\nFROM pg_hba_file_rules\nORDER BY line_number;"
+  },
+  {
+    "type": "troubleshooting",
+    "title": "10. Production Scenario: Connection Authentication Failure",
+    "body": "Scenario: An application deployment suddenly reports connection failures. Start by separating network failures from PostgreSQL authentication failures. Check DNS resolution, server reachability, port, firewall and connection pool configuration. For a no pg_hba.conf entry message, verify the database, role, client address, SSL mode and first matching authentication rule. For password authentication failed, verify the intended role, credential source, password rotation and supported authentication method. For SSL errors, compare client SSL settings with server requirements and certificate validation. Never solve a production access problem by adding a broad trust rule. Use least-privilege rules and test from the actual application network.",
+    "checklist": [
+      "Confirm hostname, port and database name.",
+      "Check network reachability and firewall rules.",
+      "Confirm the application is using the expected role.",
+      "Inspect the first matching authentication rule.",
+      "Check password rotation and authentication compatibility.",
+      "Verify SSL mode and certificate validation.",
+      "Review server logs and retry after an approved correction."
+    ]
+  },
+  {
+    "type": "concept",
+    "title": "11. Managed PostgreSQL and Supabase",
+    "body": "Managed database platforms often control authentication configuration and do not expose the underlying pg_hba.conf file for customer editing. Supabase hosted PostgreSQL users should use supported dashboard settings, network restrictions, database credentials and SSL configuration rather than attempting to modify server files. Never expose a Supabase service_role key in browser code. Keep privileged credentials on trusted server-side systems."
+  },
+  {
+    "type": "exercise",
+    "title": "12. Practical DBA Exercise",
+    "body": "Using a PostgreSQL environment where you have read access, identify the active port, SSL status and HBA file path. Query pg_hba_file_rules and identify any parsing errors. Inspect your current connection in pg_stat_activity and pg_stat_ssl. Explain the difference between an authentication failure and a permission denied error. Do not modify production authentication rules for this exercise."
+  },
+  {
+    "type": "interview",
+    "title": "13. DBA Interview Questions",
+    "questions": [
+      "What is the difference between authentication and authorization?",
+      "How does PostgreSQL select a pg_hba.conf rule?",
+      "What is the difference between host, hostssl and hostnossl?",
+      "Why is trust authentication dangerous?",
+      "Why is scram-sha-256 preferred over legacy MD5 authentication?",
+      "How can you identify pg_hba.conf parsing errors?",
+      "Does pg_reload_conf() require a server restart?",
+      "How would you troubleshoot a no pg_hba.conf entry error?",
+      "How would you verify SSL for an active PostgreSQL session?",
+      "Why can managed PostgreSQL platforms restrict direct HBA file changes?"
+    ]
+  }
+]
+$json$::jsonb AS content
+    FROM target_module tm
+)
+INSERT INTO public.lessons (
+    module_id,
+    title,
+    slug,
+    summary,
+    content,
+    estimated_minutes,
+    difficulty,
+    sort_order,
+    is_published
+)
+SELECT
+    ld.module_id,
+    ld.title,
+    ld.slug,
+    ld.summary,
+    ld.content,
+    ld.estimated_minutes,
+    ld.difficulty,
+    ld.sort_order,
+    true
+FROM lesson_data ld
+WHERE NOT EXISTS (
+    SELECT 1
+    FROM public.lessons existing
+    WHERE existing.slug = ld.slug
+);
+
+-- Verification
+SELECT
+    lp.code AS learning_path,
+    lm.title AS module,
+    l.title AS lesson,
+    l.slug,
+    l.difficulty,
+    l.estimated_minutes,
+    l.is_published,
+    jsonb_array_length(l.content) AS content_sections
+FROM public.lessons l
+JOIN public.learning_modules lm ON lm.id = l.module_id
+JOIN public.learning_paths lp ON lp.id = lm.path_id
+WHERE l.slug = 'postgresql-authentication-pg-hba-connection-security';
+
+-- DBAverse
+-- Part 3D - Chunk 3
+-- PostgreSQL Row-Level Security and Secure Access Design
+
+WITH target_module AS (
+    SELECT lm.id AS module_id
+    FROM public.learning_modules lm
+    JOIN public.learning_paths lp
+      ON lp.id = lm.path_id
+    WHERE lp.code = 'postgresql-dba'
+      AND lm.title = 'Users, Roles and Security'
+    LIMIT 1
+),
+lesson_data AS (
+    SELECT
+        tm.module_id,
+        'PostgreSQL Row-Level Security and Secure Access Design' AS title,
+        'postgresql-row-level-security-secure-access-design' AS slug,
+        'Learn PostgreSQL row-level security, policy design, USING and WITH CHECK expressions, policy auditing and secure multi-tenant access patterns.' AS summary,
+        55 AS estimated_minutes,
+        'intermediate' AS difficulty,
+        30 AS sort_order,
+        $json$
+[
+  {
+    "type": "concept",
+    "title": "1. What is Row-Level Security?",
+    "body": "Row-Level Security (RLS) controls which individual rows a database role can read or modify. Traditional GRANT and REVOKE permissions generally control access at the database-object level. RLS adds row-level restrictions after the role has the required object privileges. It is useful for multi-tenant applications, department-based access, customer-owned records and restricted operational data. RLS does not replace authentication, role management or ordinary SQL privileges."
+  },
+  {
+    "type": "concept",
+    "title": "2. Enable and Force Row-Level Security",
+    "body": "RLS is enabled separately for each table. When RLS is enabled and no applicable policy permits access, normal roles are denied access to rows by default. Table owners typically bypass RLS unless FORCE ROW LEVEL SECURITY is enabled. Superusers and roles with the BYPASSRLS attribute can bypass RLS. These exceptions must be included in the security design and testing strategy."
+  },
+  {
+    "type": "command",
+    "title": "3. Enable RLS on a Table",
+    "body": "The following is an educational example for a dedicated test table. Do not execute it against a production table without reviewing application behavior and access requirements. Enabling RLS without appropriate policies can immediately block application queries.",
+    "code": "ALTER TABLE app.customer_records ENABLE ROW LEVEL SECURITY;\n\n-- Optional: apply RLS to the table owner as well.\nALTER TABLE app.customer_records FORCE ROW LEVEL SECURITY;"
+  },
+  {
+    "type": "concept",
+    "title": "4. Understand USING and WITH CHECK",
+    "body": "USING determines which existing rows a policy makes visible or eligible for operations such as UPDATE and DELETE. WITH CHECK determines whether a new or modified row is allowed to be stored. For INSERT, WITH CHECK validates the proposed row. For UPDATE, USING can restrict which existing rows may be changed, while WITH CHECK validates the resulting row. Incorrect expressions can permit cross-tenant access or prevent legitimate application updates."
+  },
+  {
+    "type": "command",
+    "title": "5. Create a Tenant Isolation Policy",
+    "body": "This example assumes the table contains a tenant_id column and the database session exposes a trusted current tenant identity through an application-specific mechanism. The placeholder expression must be replaced with a correctly secured identity source. Never trust a client-controlled tenant identifier without validating its authenticity.",
+    "code": "CREATE POLICY customer_records_tenant_policy\nON app.customer_records\nFOR ALL\nTO application_user\nUSING (tenant_id = current_setting('app.tenant_id', true)::uuid)\nWITH CHECK (tenant_id = current_setting('app.tenant_id', true)::uuid);",
+    "warning": "This is a teaching example, not a complete production identity system. A client able to freely set app.tenant_id could impersonate another tenant. The tenant context must be established and protected by a trusted application layer or an appropriate database identity design."
+  },
+  {
+    "type": "concept",
+    "title": "6. Policy Types and Policy Combination",
+    "body": "Policies can apply to SELECT, INSERT, UPDATE, DELETE or ALL operations. They can target PUBLIC or specific database roles. PostgreSQL supports permissive and restrictive policies. Permissive policies are combined using OR, while restrictive policies are combined using AND. At least one permissive policy must allow access, and restrictive policies further constrain that access. Review every policy together; adding a new permissive policy can unintentionally broaden access."
+  },
+  {
+    "type": "command",
+    "title": "7. Audit Existing RLS Policies",
+    "body": "Use the pg_policies system view to inspect configured policies, including their command, target roles and expressions. This is a read-only inspection query. Combine this review with table ownership, role attributes and ordinary GRANT privileges to understand the complete access model.",
+    "code": "SELECT schemaname,\n       tablename,\n       policyname,\n       permissive,\n       roles,\n       cmd,\n       qual,\n       with_check\nFROM pg_policies\nWHERE schemaname NOT IN ('pg_catalog', 'information_schema')\nORDER BY schemaname, tablename, policyname;"
+  },
+  {
+    "type": "concept",
+    "title": "8. RLS, Table Ownership and Privileged Roles",
+    "body": "Table owners normally bypass RLS unless FORCE ROW LEVEL SECURITY is enabled. Superusers and roles with BYPASSRLS can bypass row-level policies. SECURITY DEFINER functions also require careful review because they execute with the function owner's privileges. Restrict ownership and privileged attributes, avoid unnecessary BYPASSRLS grants, and review function search_path settings. Test policies using the same roles and connection context used by the application."
+  },
+  {
+    "type": "concept",
+    "title": "9. RLS and Supabase Security",
+    "body": "Supabase commonly uses PostgreSQL RLS to isolate application data. Policies can use auth.uid() to identify the authenticated user when the request is made through the supported Supabase authentication context. A policy should verify that the requested row belongs to the authenticated user or an authorized tenant. Tables exposed through the API must have carefully reviewed privileges and RLS policies. The service_role key bypasses RLS and must never be placed in browser or mobile frontend code. Keep privileged credentials on trusted server-side systems."
+  },
+  {
+    "type": "troubleshooting",
+    "title": "10. Production Scenario: Users Can See Other Tenants' Data",
+    "body": "Scenario: A multi-tenant application reports that one customer can view another customer's records. Treat this as a security incident. Review table RLS status, every policy, permissive versus restrictive behavior, tenant identity derivation, role membership, table ownership, BYPASSRLS attributes and SECURITY DEFINER functions. Verify whether application connections use the expected authenticated identity. Preserve evidence, restrict affected access using an approved incident process, and test corrections with separate tenant accounts. Do not assume that enabling RLS alone guarantees isolation.",
+    "checklist": [
+      "Confirm RLS is enabled on every exposed sensitive table.",
+      "Review all policies and their USING and WITH CHECK expressions.",
+      "Check for overly broad PUBLIC or permissive policies.",
+      "Inspect table owners and privileged role attributes.",
+      "Review SECURITY DEFINER functions and their search_path.",
+      "Verify tenant identity comes from a trusted source.",
+      "Test access with multiple independent tenant accounts.",
+      "Document the incident and validate the remediation."
+    ]
+  },
+  {
+    "type": "exercise",
+    "title": "11. Practical DBA Exercise",
+    "body": "In a non-production PostgreSQL environment, inspect pg_policies and identify tables with RLS enabled. Review the policies for one table and explain which rows a SELECT policy permits. Compare USING and WITH CHECK for an UPDATE policy. Identify whether the table owner or any privileged role can bypass RLS. If using Supabase, inspect an existing application policy that uses auth.uid() and explain how it binds records to the authenticated user. Do not weaken production policies for testing."
+  },
+  {
+    "type": "interview",
+    "title": "12. DBA Interview Questions",
+    "questions": [
+      "What is PostgreSQL Row-Level Security?",
+      "What happens when RLS is enabled but no policy exists?",
+      "What is the difference between USING and WITH CHECK?",
+      "How are permissive and restrictive policies combined?",
+      "Can a table owner bypass RLS?",
+      "What is the purpose of FORCE ROW LEVEL SECURITY?",
+      "Which PostgreSQL roles can bypass RLS?",
+      "Why does RLS not replace GRANT and REVOKE?",
+      "How would you troubleshoot unexpected cross-tenant data visibility?",
+      "How does Supabase use auth.uid() in RLS policies?",
+      "Why must a service_role key never be exposed in frontend code?"
+    ]
+  }
+]
+$json$::jsonb AS content
+    FROM target_module tm
+)
+INSERT INTO public.lessons (
+    module_id,
+    title,
+    slug,
+    summary,
+    content,
+    estimated_minutes,
+    difficulty,
+    sort_order,
+    is_published
+)
+SELECT
+    ld.module_id,
+    ld.title,
+    ld.slug,
+    ld.summary,
+    ld.content,
+    ld.estimated_minutes,
+    ld.difficulty,
+    ld.sort_order,
+    true
+FROM lesson_data ld
+WHERE NOT EXISTS (
+    SELECT 1
+    FROM public.lessons existing
+    WHERE existing.slug = ld.slug
+);
+
+-- Verification
+SELECT
+    lp.code AS learning_path,
+    lm.title AS module,
+    l.title AS lesson,
+    l.slug,
+    l.difficulty,
+    l.estimated_minutes,
+    l.is_published,
+    jsonb_array_length(l.content) AS content_sections
+FROM public.lessons l
+JOIN public.learning_modules lm ON lm.id = l.module_id
+JOIN public.learning_paths lp ON lp.id = lm.path_id
+WHERE l.slug = 'postgresql-row-level-security-secure-access-design';
+
+-- DBAverse
+-- Part 3E - Chunk 1
+-- PostgreSQL Logical Backups: pg_dump, pg_dumpall and pg_restore
+
+WITH target_module AS (
+    SELECT lm.id AS module_id
+    FROM public.learning_modules lm
+    JOIN public.learning_paths lp
+      ON lp.id = lm.path_id
+    WHERE lp.code = 'postgresql-dba'
+      AND lm.title = 'Backup and Recovery'
+    LIMIT 1
+),
+lesson_data AS (
+    SELECT
+        tm.module_id,
+        'PostgreSQL Logical Backups: pg_dump, pg_dumpall and pg_restore' AS title,
+        'postgresql-logical-backups-pg-dump-pg-restore' AS slug,
+        'Master PostgreSQL logical backup strategies using pg_dump, pg_dumpall and pg_restore, including backup formats, selective backups, restore workflows and production troubleshooting.' AS summary,
+        55 AS estimated_minutes,
+        'beginner' AS difficulty,
+        10 AS sort_order,
+        $json$
+[
+  {
+    "type": "concept",
+    "title": "1. Understanding PostgreSQL Backup Types",
+    "body": "PostgreSQL backup strategies are commonly divided into logical and physical backups. Logical backups export database objects and data into a portable representation using tools such as pg_dump. Physical backups copy the database cluster files and are used with WAL for recovery and replication workflows. Logical backups are useful for selective restoration, migrations and object-level recovery. Physical backups are useful for full-cluster recovery and point-in-time recovery when configured appropriately. A production DBA should understand both approaches and select them according to recovery requirements."
+  },
+  {
+    "type": "concept",
+    "title": "2. Understand pg_dump",
+    "body": "pg_dump creates a consistent logical backup of a single PostgreSQL database. It can export the entire database or selected schemas, tables and other supported objects. It does not normally back up cluster-wide global objects such as roles and tablespaces. pg_dump uses a consistent snapshot, allowing the backup to represent a database state while concurrent transactions continue. The tool connects to the database and reads its contents; it does not create a physical copy of the entire database cluster."
+  },
+  {
+    "type": "command",
+    "title": "3. Create a Custom-Format Database Backup",
+    "body": "The custom format is commonly preferred for flexible restoration with pg_restore. The following is an operating-system shell command, not SQL for the Supabase SQL Editor. Use a secure destination directory, an approved backup account and a supported pg_dump version.",
+    "code": "pg_dump -h DB_HOST -p 5432 -U backup_user -d appdb -F c -f appdb_backup.dump",
+    "notes": [
+      "Replace DB_HOST and appdb with your actual connection details.",
+      "-F c selects custom archive format.",
+      "-f specifies the output file.",
+      "Use a password prompt or a secure credential mechanism rather than putting passwords directly in command history.",
+      "Use a pg_dump client version compatible with the target PostgreSQL server; pg_dump cannot dump a server newer than its own major version."
+    ]
+  },
+  {
+    "type": "concept",
+    "title": "4. Understand pg_dump Backup Formats",
+    "body": "pg_dump supports several output formats. Plain text (-F p) produces SQL statements that can be restored with psql. Custom (-F c) produces a compressed archive that can be inspected and restored selectively with pg_restore. Directory (-F d) creates a directory archive and supports parallel dumping and restoration. Tar (-F t) creates a tar archive with more limited flexibility than custom format. Choose a format based on restore requirements, storage, parallelism and operational tooling."
+  },
+  {
+    "type": "command",
+    "title": "5. Backup Selected Schemas and Tables",
+    "body": "A DBA can create a targeted logical backup for a schema or selected tables. Selective backups are useful for migrations and object-level recovery, but they are not substitutes for a complete disaster recovery backup. Dependencies such as referenced tables, types, extensions and functions must be considered during restoration.",
+    "code": "# Backup one schema\npg_dump -h DB_HOST -U backup_user -d appdb -F c -n sales -f sales_schema.dump\n\n# Backup selected tables\npg_dump -h DB_HOST -U backup_user -d appdb -F c -t public.customers -t public.orders -f selected_tables.dump\n\n# Exclude a large table\npg_dump -h DB_HOST -U backup_user -d appdb -F c -T public.audit_history -f appdb_without_audit.dump",
+    "notes": [
+      "The -n option selects a schema.",
+      "The -t option selects a table and can be repeated.",
+      "The -T option excludes a table.",
+      "Review object dependencies and excluded data before relying on a selective backup."
+    ]
+  },
+  {
+    "type": "concept",
+    "title": "6. pg_dumpall and Global Objects",
+    "body": "pg_dumpall creates a logical dump of all databases in a PostgreSQL cluster and can include global objects such as roles and tablespaces. It produces a plain SQL script rather than a custom-format archive. The --globals-only option exports global objects without dumping database contents. Global-object backups are important because restoring a database alone may not recreate its original role ownership and permissions. Review the script carefully and protect it because it can contain sensitive role-related information."
+  },
+  {
+    "type": "command",
+    "title": "7. Backup Global Objects and All Databases",
+    "body": "These examples run from a trusted operating-system shell. Protect the output files with appropriate access controls. A complete pg_dumpall operation may require elevated database privileges to read all required objects.",
+    "code": "# Backup roles and tablespaces\npg_dumpall -h DB_HOST -U postgres --globals-only -f globals.sql\n\n# Backup all databases\npg_dumpall -h DB_HOST -U postgres -f cluster_logical_backup.sql",
+    "notes": [
+      "The globals-only dump should be considered separately during recovery planning.",
+      "A full pg_dumpall script can be large and may take longer to restore than parallel custom-format backups.",
+      "Managed PostgreSQL providers may restrict access to some global objects."
+    ]
+  },
+  {
+    "type": "command",
+    "title": "8. Inspect and Restore a Custom Archive",
+    "body": "pg_restore can inspect an archive before restoration. A DBA should review the archive contents and target database before running a restore. For a new empty database, create the target database separately and restore into it. Avoid using destructive cleanup options against an existing production database unless a reviewed recovery plan explicitly requires it.",
+    "code": "pg_restore --list appdb_backup.dump\n\n# Restore into an existing, empty target database\npg_restore -h TARGET_HOST -U restore_user -d appdb_recovery appdb_backup.dump\n\n# Parallel restore example\npg_restore -h TARGET_HOST -U restore_user -d appdb_recovery -j 4 appdb_backup.dump",
+    "notes": [
+      "The target database must already exist.",
+      "Parallel restore with -j is supported for suitable archive formats, including custom and directory.",
+      "Choose worker count according to available CPU, memory and storage performance.",
+      "Check restore logs and command exit status."
+    ]
+  },
+  {
+    "type": "command",
+    "title": "9. Restore a Plain SQL Backup",
+    "body": "A plain SQL dump is restored with psql rather than pg_restore. The target database should be prepared according to the recovery plan. The ON_ERROR_STOP setting causes psql to stop when a SQL error occurs instead of continuing through the remaining script.",
+    "code": "createdb -h TARGET_HOST -U restore_user appdb_recovery\n\npsql -h TARGET_HOST -U restore_user -d appdb_recovery -v ON_ERROR_STOP=1 -f appdb_backup.sql",
+    "notes": [
+      "createdb is a command-line utility.",
+      "Use an isolated recovery database for testing.",
+      "Do not redirect a production application to the restored database until validation is complete."
+    ]
+  },
+  {
+    "type": "concept",
+    "title": "10. Backup Validation and Retention",
+    "body": "A successful backup command does not prove that the backup is recoverable. Validate command exit status, archive integrity, file size, backup completion time and expected database objects. Periodically restore backups into an isolated environment and validate tables, row counts, application queries, ownership and permissions. Store copies outside the primary database failure domain. Define retention policies based on compliance, business requirements, storage cost and recovery objectives. Protect backups with encryption and restricted access."
+  },
+  {
+    "type": "troubleshooting",
+    "title": "11. Production Scenario: Backup Completed but Restore Failed",
+    "body": "Scenario: A nightly pg_dump completed, but the team discovers that the archive cannot be restored during a recovery exercise. Investigate the backup process exit status, archive integrity, available storage, PostgreSQL client version, missing extensions, role dependencies and target database compatibility. Check whether the backup process was interrupted or whether the destination file was incomplete. Review restore logs for missing objects, permission errors and dependency failures. Establish automated restore testing and alerting rather than relying only on backup job success.",
+    "checklist": [
+      "Check the backup command exit status.",
+      "Verify archive readability with pg_restore --list.",
+      "Confirm the backup file size and timestamp.",
+      "Check client and server version compatibility.",
+      "Identify required extensions and global objects.",
+      "Review restore errors and object dependencies.",
+      "Restore into an isolated test database.",
+      "Validate application data and permissions."
+    ]
+  },
+  {
+    "type": "exercise",
+    "title": "12. Practical DBA Exercise",
+    "body": "In a non-production PostgreSQL environment, create a custom-format backup of a sample database. Inspect its archive contents with pg_restore --list. Restore it into a separate empty database. Compare schema objects, row counts, indexes, sequences and role ownership. Then create a globals-only dump and explain why it is separate from an ordinary pg_dump backup. Record backup duration, archive size and restore duration. Never experiment with destructive restore commands on production data."
+  },
+  {
+    "type": "interview",
+    "title": "13. PostgreSQL Backup Interview Questions",
+    "questions": [
+      "What is the difference between logical and physical backups?",
+      "What is the purpose of pg_dump?",
+      "What is the difference between custom and plain SQL dump formats?",
+      "Can pg_dump back up multiple databases in one command?",
+      "What is the purpose of pg_dumpall?",
+      "Why are global objects backed up separately?",
+      "What is the difference between pg_restore and psql?",
+      "How do you restore selected tables from a custom archive?",
+      "What is the purpose of parallel restore?",
+      "How do you validate a PostgreSQL backup?",
+      "Why should backups be restored periodically in a test environment?",
+      "What risks should be considered before using --clean during restoration?"
+    ]
+  }
+]
+$json$::jsonb AS content
+    FROM target_module tm
+)
+INSERT INTO public.lessons (
+    module_id,
+    title,
+    slug,
+    summary,
+    content,
+    estimated_minutes,
+    difficulty,
+    sort_order,
+    is_published
+)
+SELECT
+    ld.module_id,
+    ld.title,
+    ld.slug,
+    ld.summary,
+    ld.content,
+    ld.estimated_minutes,
+    ld.difficulty,
+    ld.sort_order,
+    true
+FROM lesson_data ld
+WHERE NOT EXISTS (
+    SELECT 1
+    FROM public.lessons existing
+    WHERE existing.slug = ld.slug
+);
+
+-- Verification
+SELECT
+    lp.code AS learning_path,
+    lm.title AS module,
+    l.title AS lesson,
+    l.slug,
+    l.difficulty,
+    l.estimated_minutes,
+    l.is_published,
+    jsonb_array_length(l.content) AS content_sections
+FROM public.lessons l
+JOIN public.learning_modules lm ON lm.id = l.module_id
+JOIN public.learning_paths lp ON lp.id = lm.path_id
+WHERE l.slug = 'postgresql-logical-backups-pg-dump-pg-restore';
+
+-- DBAverse
+-- Part 3E - Chunk 2
+-- PostgreSQL Physical Backups: pg_basebackup and WAL Management
+
+WITH target_module AS (
+    SELECT lm.id AS module_id
+    FROM public.learning_modules lm
+    JOIN public.learning_paths lp
+      ON lp.id = lm.path_id
+    WHERE lp.code = 'postgresql-dba'
+      AND lm.title = 'Backup and Recovery'
+    LIMIT 1
+),
+lesson_data AS (
+    SELECT
+        tm.module_id,
+        'PostgreSQL Physical Backups: pg_basebackup and WAL Management' AS title,
+        'postgresql-physical-backups-pg-basebackup-wal-management' AS slug,
+        'Understand PostgreSQL physical backup architecture, pg_basebackup, WAL generation, archiving, replication slots and production backup troubleshooting.' AS summary,
+        60 AS estimated_minutes,
+        'intermediate' AS difficulty,
+        20 AS sort_order,
+        $json$
+[
+  {
+    "type": "concept",
+    "title": "1. Physical Backup Architecture",
+    "body": "A physical backup copies PostgreSQL cluster files rather than exporting SQL definitions and rows. It includes the physical database storage required to reconstruct a cluster, subject to the backup method and consistency requirements. Physical backups are commonly used for complete cluster recovery, standby creation and point-in-time recovery when combined with the required WAL files. Unlike logical backups, physical backups are generally tied to compatible PostgreSQL major versions, architecture and storage assumptions."
+  },
+  {
+    "type": "concept",
+    "title": "2. Understand the PostgreSQL Data Directory",
+    "body": "The PostgreSQL data directory contains the cluster's physical database files and configuration-related files, depending on deployment. SHOW data_directory identifies the configured directory when the connected role has permission to view it. Important internal areas include base for database relation files, global for cluster-wide system catalogs, pg_wal for write-ahead log files and pg_tblspc for tablespace links. Never copy a live data directory using ordinary file-copy tools unless following a supported backup procedure that guarantees consistency."
+  },
+  {
+    "type": "command",
+    "title": "3. Inspect Physical Storage and WAL Configuration",
+    "body": "These are read-only SQL inspection commands. The exact settings and permissions available depend on PostgreSQL version and hosting provider.",
+    "code": "SHOW data_directory;\nSHOW wal_level;\nSHOW archive_mode;\nSHOW archive_command;\nSHOW max_wal_size;\nSHOW min_wal_size;\nSHOW wal_keep_size;"
+  },
+  {
+    "type": "concept",
+    "title": "4. What is pg_basebackup?",
+    "body": "pg_basebackup creates a physical base backup of a running PostgreSQL cluster. It connects through the replication protocol and copies the required database files. It can produce plain directory output or tar archives. Depending on the selected options and PostgreSQL version, it can also collect WAL needed to make the backup consistent. The destination must have sufficient storage, and the process needs appropriate replication permissions and server configuration."
+  },
+  {
+    "type": "command",
+    "title": "5. Create a Physical Base Backup",
+    "body": "The following examples run on a trusted operating-system shell against a self-managed PostgreSQL server. They are not SQL commands for Supabase SQL Editor. Use an approved replication account, secure credentials and a destination with sufficient disk capacity.",
+    "code": "# Directory-format base backup\npg_basebackup -h DB_HOST -p 5432 -U replication_user \\\n  -D /backups/pg_basebackup -Fp -Xs -P\n\n# Tar-format backup\npg_basebackup -h DB_HOST -p 5432 -U replication_user \\\n  -D /backups/pg_basebackup_tar -Ft -Xs -P",
+    "notes": [
+      "-D specifies the backup destination.",
+      "-Fp selects plain directory format.",
+      "-Ft selects tar format.",
+      "-Xs streams required WAL during backup.",
+      "-P displays progress.",
+      "Check supported options with pg_basebackup --help because options vary by PostgreSQL version."
+    ]
+  },
+  {
+    "type": "concept",
+    "title": "6. Replication Permissions and Connection Requirements",
+    "body": "pg_basebackup uses a replication connection. The account generally needs the REPLICATION attribute or an appropriate privileged role, along with authentication and network access. The server must permit replication connections through its authentication configuration. max_wal_senders must be sufficient for the backup and other replication clients. Managed providers may expose backup functionality through their own platform rather than allowing direct pg_basebackup access."
+  },
+  {
+    "type": "concept",
+    "title": "7. Write-Ahead Logging Fundamentals",
+    "body": "PostgreSQL uses Write-Ahead Logging (WAL) to record changes before the corresponding data pages are written to their final data files. WAL supports crash recovery, replication and point-in-time recovery. Transactions generate WAL records. Checkpoints coordinate the process of flushing dirty data pages and establishing a recovery point. WAL generation rate depends on workload, bulk operations, transaction patterns and database configuration."
+  },
+  {
+    "type": "command",
+    "title": "8. Inspect WAL Activity",
+    "body": "Use the following queries to inspect WAL activity and available statistics. Some statistics and functions vary by PostgreSQL version. pg_stat_wal is available in modern PostgreSQL versions. pg_current_wal_lsn and related functions require appropriate privileges and a supported server environment.",
+    "code": "-- Inspect WAL statistics\nSELECT *\nFROM pg_stat_wal;\n\n-- Inspect current WAL position\nSELECT pg_current_wal_lsn();\n\n-- Inspect WAL directory size where permitted\nSELECT pg_size_pretty(pg_wal_lsn_diff(\n    pg_current_wal_lsn(),\n    '0/0'::pg_lsn\n)::bigint) AS wal_position_bytes;"
+  },
+  {
+    "type": "concept",
+    "title": "9. WAL Archiving and Replication Slots",
+    "body": "WAL archiving copies completed WAL segments to a separate archive location so they can be used for recovery. On self-managed PostgreSQL, archive_mode and archive_command control this behavior. Archive destinations must be durable, monitored and protected. Replication slots retain WAL required by connected or temporarily disconnected consumers. A stalled replication slot can retain large amounts of WAL and exhaust disk space. Monitor slot activity and retained WAL, and remove obsolete slots only after confirming that no required consumer depends on them."
+  },
+  {
+    "type": "command",
+    "title": "10. Inspect Replication Slots and WAL Retention",
+    "body": "The following read-only queries help inspect replication slots and their retained WAL. Column availability varies by PostgreSQL version. Do not drop slots merely because they appear inactive; first identify their consumers and recovery requirements.",
+    "code": "SELECT slot_name,\n       slot_type,\n       active,\n       restart_lsn,\n       confirmed_flush_lsn\nFROM pg_replication_slots\nORDER BY slot_name;\n\n-- Estimate retained WAL for each slot where supported\nSELECT slot_name,\n       active,\n       pg_size_pretty(\n         pg_wal_lsn_diff(pg_current_wal_lsn(), restart_lsn)::bigint\n       ) AS retained_wal\nFROM pg_replication_slots\nWHERE restart_lsn IS NOT NULL;"
+  },
+  {
+    "type": "troubleshooting",
+    "title": "11. Production Scenario: WAL Storage Exhaustion",
+    "body": "Scenario: PostgreSQL disk usage increases rapidly and the pg_wal directory grows. Investigate archive failures, inactive replication slots, disconnected standby servers, long-running transactions and workload-related WAL generation. Check PostgreSQL logs, archive status and replication slot consumers. A failed archive command can prevent WAL recycling. An inactive slot can retain WAL indefinitely. Do not manually delete files from pg_wal. Restore archiving or consumer health through an approved process, assess available disk capacity and verify that required recovery data remains protected.",
+    "checklist": [
+      "Check filesystem and PostgreSQL data-directory capacity.",
+      "Inspect PostgreSQL logs for archive failures.",
+      "Review pg_stat_archiver where available.",
+      "Inspect pg_replication_slots and retained WAL.",
+      "Identify disconnected or delayed replication consumers.",
+      "Review workload and long-running transactions.",
+      "Never manually delete files from pg_wal.",
+      "Confirm WAL archiving and replication health after remediation."
+    ]
+  },
+  {
+    "type": "exercise",
+    "title": "12. Practical DBA Exercise",
+    "body": "In a non-production self-managed PostgreSQL environment, inspect the data directory, WAL configuration and replication slots. Create a pg_basebackup using a replication account and a separate backup destination. Record backup duration and size. Verify the resulting backup using the supported PostgreSQL tools and document the WAL collection method. Explain how an inactive replication slot can increase disk usage. Do not run filesystem-copy or WAL deletion experiments against production."
+  },
+  {
+    "type": "interview",
+    "title": "13. PostgreSQL Physical Backup Interview Questions",
+    "questions": [
+      "What is the difference between physical and logical backups?",
+      "What does pg_basebackup do?",
+      "Why does pg_basebackup require a replication connection?",
+      "What is the purpose of WAL?",
+      "What is the difference between a checkpoint and a WAL segment?",
+      "What does archive_mode control?",
+      "What is archive_command?",
+      "How can replication slots cause disk exhaustion?",
+      "How would you investigate rapidly growing pg_wal storage?",
+      "Why should a live data directory not be copied with ordinary file-copy commands?",
+      "What is the purpose of -Xs in pg_basebackup?",
+      "Can a physical backup be restored across arbitrary PostgreSQL major versions?"
+    ]
+  }
+]
+$json$::jsonb AS content
+    FROM target_module tm
+)
+INSERT INTO public.lessons (
+    module_id,
+    title,
+    slug,
+    summary,
+    content,
+    estimated_minutes,
+    difficulty,
+    sort_order,
+    is_published
+)
+SELECT
+    ld.module_id,
+    ld.title,
+    ld.slug,
+    ld.summary,
+    ld.content,
+    ld.estimated_minutes,
+    ld.difficulty,
+    ld.sort_order,
+    true
+FROM lesson_data ld
+WHERE NOT EXISTS (
+    SELECT 1
+    FROM public.lessons existing
+    WHERE existing.slug = ld.slug
+);
+
+-- Verification
+SELECT
+    lp.code AS learning_path,
+    lm.title AS module,
+    l.title AS lesson,
+    l.slug,
+    l.difficulty,
+    l.estimated_minutes,
+    l.is_published,
+    jsonb_array_length(l.content) AS content_sections
+FROM public.lessons l
+JOIN public.learning_modules lm ON lm.id = l.module_id
+JOIN public.learning_paths lp ON lp.id = lm.path_id
+WHERE l.slug = 'postgresql-physical-backups-pg-basebackup-wal-management';
+
+-- DBAverse
+-- Part 3E - Chunk 3
+-- PostgreSQL PITR, WAL Archiving and Recovery Testing
+
+WITH target_module AS (
+    SELECT lm.id AS module_id
+    FROM public.learning_modules lm
+    JOIN public.learning_paths lp
+      ON lp.id = lm.path_id
+    WHERE lp.code = 'postgresql-dba'
+      AND lm.title = 'Backup and Recovery'
+    LIMIT 1
+),
+lesson_data AS (
+    SELECT
+        tm.module_id,
+        'PostgreSQL Point-in-Time Recovery, WAL Archiving and Recovery Testing' AS title,
+        'postgresql-pitr-wal-archiving-recovery-testing' AS slug,
+        'Master PostgreSQL point-in-time recovery, continuous WAL archiving, recovery targets, restore workflows, RPO, RTO and production disaster recovery testing.' AS summary,
+        65 AS estimated_minutes,
+        'advanced' AS difficulty,
+        30 AS sort_order,
+        $json$
+[
+  {
+    "type": "concept",
+    "title": "1. What is Point-in-Time Recovery?",
+    "body": "Point-in-Time Recovery (PITR) restores a PostgreSQL cluster to a chosen point in its transaction history. It combines a physical base backup with the sequence of WAL records generated after that backup. PostgreSQL restores the base backup and replays WAL until the configured recovery target is reached. PITR is useful after accidental data deletion, incorrect application deployments, unwanted bulk updates and database corruption scenarios when the necessary backup and WAL history is available."
+  },
+  {
+    "type": "concept",
+    "title": "2. Understand RPO and RTO",
+    "body": "Recovery Point Objective (RPO) describes the maximum acceptable amount of data loss measured in time. Recovery Time Objective (RTO) describes the maximum acceptable time to restore service. For example, an RPO of five minutes means the business aims to lose no more than five minutes of data. An RTO of one hour means the service should be restored within one hour. Backup frequency, WAL archiving latency, restore speed, infrastructure capacity and testing all affect these objectives."
+  },
+  {
+    "type": "concept",
+    "title": "3. PITR Architecture and Prerequisites",
+    "body": "PITR requires a valid physical base backup and every required WAL segment from the backup's consistency point through the intended recovery target. WAL archives must be stored reliably outside the primary failure domain. The backup and WAL must belong to the correct PostgreSQL cluster and timeline. Retention must cover the required recovery window. If even one required WAL segment is missing or corrupted, recovery may not reach the desired target."
+  },
+  {
+    "type": "concept",
+    "title": "4. Continuous WAL Archiving",
+    "body": "On self-managed PostgreSQL, continuous archiving is configured using archive_mode and archive_command or a supported archive module. PostgreSQL invokes the archive mechanism for completed WAL segments. The destination should be durable, monitored and protected from accidental deletion. The archive process must safely handle retries and existing files. Monitor archive failures and storage growth. A successful archive configuration is not enough; test that archived WAL files can actually be retrieved."
+  },
+  {
+    "type": "command",
+    "title": "5. Inspect Archiving Health",
+    "body": "The pg_stat_archiver statistics view reports archive activity on supported PostgreSQL versions. Use it to investigate successful archive operations and failures. The statistics are useful for monitoring but do not prove that every historical WAL segment needed for recovery is available.",
+    "code": "SELECT archived_count,\n       last_archived_wal,\n       last_archived_time,\n       failed_count,\n       last_failed_wal,\n       last_failed_time,\n       stats_reset\nFROM pg_stat_archiver;"
+  },
+  {
+    "type": "concept",
+    "title": "6. Recovery Configuration and Timeline",
+    "body": "PITR is performed on a restored physical backup in a recovery environment. The recovery configuration identifies where WAL can be retrieved and which target should stop recovery. Modern PostgreSQL uses recovery.signal to request recovery from an available backup and supports settings such as restore_command and recovery_target_time in its configuration. Timeline history is important when a cluster has undergone recovery or promotion. Follow the documentation for the exact PostgreSQL major version being restored."
+  },
+  {
+    "type": "command",
+    "title": "7. Configure a Time-Based Recovery Target",
+    "body": "This is an educational configuration example for a self-managed PostgreSQL recovery server. It is not a command to execute in Supabase SQL Editor. Restore the base backup into an isolated recovery directory, configure a valid WAL retrieval command, create recovery.signal in the restored data directory, and start PostgreSQL using a reviewed configuration. The target timestamp must include the correct timezone and must be chosen carefully.",
+    "code": "restore_command = 'cp /archive/%f %p'\nrecovery_target_time = '2026-12-29 10:30:00+05:30'\nrecovery_target_action = 'pause'",
+    "notes": [
+      "The archive path is an example; configure the actual secure archive location.",
+      "The restore command must retrieve the requested WAL file reliably.",
+      "The recovery target must be later than the base backup consistency point.",
+      "recovery.signal is created in the restored data directory before starting recovery.",
+      "Validate the syntax and behavior against the PostgreSQL major version in use."
+    ]
+  },
+  {
+    "type": "concept",
+    "title": "8. Recovery Targets and Stop Behavior",
+    "body": "PostgreSQL supports recovery targets based on time, transaction ID, named restore point and WAL location, subject to version support. recovery_target_inclusive controls whether the specified target is included. recovery_target_action controls whether the server pauses, promotes or shuts down after reaching the target. A paused recovery allows validation before the recovered cluster is opened for normal writes. Carefully distinguish the target time from the actual time at which an incident occurred."
+  },
+  {
+    "type": "troubleshooting",
+    "title": "9. Production Scenario: Accidental Data Deletion",
+    "body": "Scenario: An application accidentally deletes important customer records. Immediately coordinate incident response and prevent additional damage through the approved process. Identify the approximate transaction time and the required recovery point. Preserve the current database state and relevant logs. Select a valid base backup and confirm the required WAL archive range exists. Restore to an isolated recovery environment and configure PITR to a point just before the damaging transaction. Validate the recovered records and application consistency. Recover the required data using a controlled export/import or follow an approved full recovery plan. Do not blindly replace the live production cluster without business and technical approval.",
+    "checklist": [
+      "Record the incident time and affected objects.",
+      "Preserve logs and available database evidence.",
+      "Identify the latest valid base backup.",
+      "Verify continuous required WAL availability.",
+      "Restore into an isolated recovery environment.",
+      "Configure a recovery target before the damaging transaction.",
+      "Validate records, constraints, sequences and application behavior.",
+      "Agree on the safest data extraction or full recovery approach.",
+      "Document the incident and improve recovery procedures."
+    ]
+  },
+  {
+    "type": "concept",
+    "title": "10. Recovery Validation and Disaster Recovery Testing",
+    "body": "A successful startup after recovery does not prove that the business application is fully recovered. Validate database consistency, required tables, indexes, sequences, extensions, ownership, permissions and application-level transactions. Confirm that the recovered cluster reached the intended target and that no unexpected writes occurred. Record actual recovery time and data-loss window. Test the entire process regularly, including backup retrieval, WAL retrieval, infrastructure provisioning, DNS or application cutover and stakeholder communication."
+  },
+  {
+    "type": "exercise",
+    "title": "11. Practical DBA Exercise",
+    "body": "In a dedicated non-production PostgreSQL environment, create a physical base backup and configure WAL archiving to a separate location. Generate a small amount of test data, record a timestamp, then perform a controlled test change that should not be retained. Restore the base backup to an isolated recovery environment and replay WAL to a point before the test change. Verify that the expected earlier state is present. Measure backup duration, WAL retrieval time and total recovery duration. Never perform this exercise against production data."
+  },
+  {
+    "type": "interview",
+    "title": "12. Advanced PostgreSQL PITR Interview Questions",
+    "questions": [
+      "What is Point-in-Time Recovery?",
+      "What are the prerequisites for PostgreSQL PITR?",
+      "What is the difference between RPO and RTO?",
+      "Why is continuous WAL archiving required for PITR?",
+      "What happens if a required WAL segment is missing?",
+      "What is the purpose of recovery.signal?",
+      "What does restore_command do?",
+      "What is recovery_target_time?",
+      "What is the purpose of recovery_target_action?",
+      "What is the difference between pause and promote after recovery?",
+      "Why are PostgreSQL timelines important?",
+      "How would you recover from an accidental DELETE?",
+      "How do you prove that a backup and WAL archive are recoverable?",
+      "Why should recovery be tested in an isolated environment?"
+    ]
+  }
+]
+$json$::jsonb AS content
+    FROM target_module tm
+)
+INSERT INTO public.lessons (
+    module_id,
+    title,
+    slug,
+    summary,
+    content,
+    estimated_minutes,
+    difficulty,
+    sort_order,
+    is_published
+)
+SELECT
+    ld.module_id,
+    ld.title,
+    ld.slug,
+    ld.summary,
+    ld.content,
+    ld.estimated_minutes,
+    ld.difficulty,
+    ld.sort_order,
+    true
+FROM lesson_data ld
+WHERE NOT EXISTS (
+    SELECT 1
+    FROM public.lessons existing
+    WHERE existing.slug = ld.slug
+);
+
+-- Verification
+SELECT
+    lp.code AS learning_path,
+    lm.title AS module,
+    l.title AS lesson,
+    l.slug,
+    l.difficulty,
+    l.estimated_minutes,
+    l.is_published,
+    jsonb_array_length(l.content) AS content_sections
+FROM public.lessons l
+JOIN public.learning_modules lm ON lm.id = l.module_id
+JOIN public.learning_paths lp ON lp.id = lm.path_id
+WHERE l.slug = 'postgresql-pitr-wal-archiving-recovery-testing';
+
