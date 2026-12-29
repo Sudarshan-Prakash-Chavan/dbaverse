@@ -102,3 +102,147 @@ WHERE lp.code IN (
     'oracle-dba'
 )
 ORDER BY lp.sort_order;
+
+-- =========================================================
+-- DBAverse: Database Learning Catalogue
+-- Migration 006 - Part 2
+-- Creates structured DBA learning modules.
+-- Safe to rerun.
+-- =========================================================
+
+WITH module_catalogue (
+    module_title,
+    module_description,
+    module_order
+) AS (
+    VALUES
+    (
+        'DBA Fundamentals and Architecture',
+        'Understand database administrator responsibilities, database engine architecture, instances, processes, memory structures, background services and client connections.',
+        10
+    ),
+    (
+        'Installation and Configuration',
+        'Install database software, configure instances, understand configuration parameters, initialize database environments and validate installations.',
+        20
+    ),
+    (
+        'Storage and Database Structures',
+        'Understand data files, tablespaces, schemas, tables, indexes, transaction logs, storage allocation and capacity management.',
+        30
+    ),
+    (
+        'Users, Roles and Security',
+        'Manage database accounts, authentication, authorization, roles, privileges, encryption, auditing and security best practices.',
+        40
+    ),
+    (
+        'Backup and Recovery',
+        'Plan and execute backups, understand recovery models, transaction logs, point-in-time recovery, restore procedures and recovery validation.',
+        50
+    ),
+    (
+        'Performance Monitoring and Tuning',
+        'Identify performance bottlenecks, analyze execution plans, tune queries, indexes and memory, and investigate CPU, memory and I/O utilization.',
+        60
+    ),
+    (
+        'High Availability and Disaster Recovery',
+        'Understand replication, clustering, failover, standby databases, disaster recovery planning, recovery objectives and business continuity.',
+        70
+    ),
+    (
+        'Monitoring and Daily DBA Operations',
+        'Perform routine health checks, monitor database availability, connections, storage, sessions, jobs, alerts and operational metrics.',
+        80
+    ),
+    (
+        'Maintenance, Upgrades and Patching',
+        'Perform database maintenance, statistics updates, index maintenance, version upgrades, patching, validation and rollback planning.',
+        90
+    ),
+    (
+        'Automation and DBA Scripting',
+        'Automate repetitive DBA tasks, schedule jobs, write administration scripts, generate reports and build operational runbooks.',
+        100
+    ),
+    (
+        'Production Troubleshooting',
+        'Diagnose production incidents involving connectivity, locking, blocking, deadlocks, failed jobs, replication lag, storage and database availability.',
+        110
+    ),
+    (
+        'Capacity Planning and Production Best Practices',
+        'Forecast database growth, plan infrastructure capacity, establish operational standards, review architecture and improve production reliability.',
+        120
+    )
+),
+database_paths AS (
+    SELECT id, code
+    FROM public.learning_paths
+    WHERE code IN (
+        'postgresql-dba',
+        'mysql-dba',
+        'sqlserver-dba',
+        'oracle-dba'
+    )
+)
+INSERT INTO public.learning_modules (
+    path_id,
+    title,
+    description,
+    sort_order
+)
+SELECT
+    dp.id,
+    mc.module_title,
+    mc.module_description,
+    mc.module_order
+FROM database_paths dp
+CROSS JOIN module_catalogue mc
+WHERE NOT EXISTS (
+    SELECT 1
+    FROM public.learning_modules existing
+    WHERE existing.path_id = dp.id
+      AND existing.title = mc.module_title
+);
+
+
+-- =========================================================
+-- Verification
+-- Expected: 12 modules per database, 48 total.
+-- =========================================================
+
+SELECT
+    lp.code AS learning_path,
+    lp.title AS database_course,
+    COUNT(lm.id) AS module_count
+FROM public.learning_paths lp
+LEFT JOIN public.learning_modules lm
+    ON lm.path_id = lp.id
+WHERE lp.code IN (
+    'postgresql-dba',
+    'mysql-dba',
+    'sqlserver-dba',
+    'oracle-dba'
+)
+GROUP BY lp.id, lp.code, lp.title, lp.sort_order
+ORDER BY lp.sort_order;
+
+
+-- Display all modules in learning order.
+SELECT
+    lp.code AS learning_path,
+    lm.sort_order,
+    lm.title AS module,
+    lm.description
+FROM public.learning_paths lp
+JOIN public.learning_modules lm
+    ON lm.path_id = lp.id
+WHERE lp.code IN (
+    'postgresql-dba',
+    'mysql-dba',
+    'sqlserver-dba',
+    'oracle-dba'
+)
+ORDER BY lp.sort_order, lm.sort_order;
